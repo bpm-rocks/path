@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
+
+# bpm and the library are sourced from paths ShellCheck can not follow.
+# shellcheck disable=SC1091
 . bpm
 bpm::include unittest
 unittest::run
 
 unittest::setup() {
     . ../libpath
+
+    # A temporary folder for the tests. Symbolic links are resolved because
+    # the folder may be in one, such as /tmp on macOS.
+    tempDir=$(mktemp -d "${TMPDIR:-/tmp}/path-test.XXXXXX") || return 1
+    tempDir=$(cd "$tempDir" && pwd -P)
+}
+
+unittest::teardown() {
+    rm -rf "$tempDir"
 }
 
 unittest::case::a-file-somewhere() {
@@ -69,4 +81,70 @@ unittest::case::dir-at-root() {
     path::dirname result /dir/
 
     [[ "$result" == "/" ]]
+}
+
+unittest::case::several-trailing-slashes() {
+    local result
+
+    path::dirname result a/b//
+
+    [[ "$result" == "a" ]]
+}
+
+unittest::case::double-slash() {
+    local result
+
+    path::dirname result a//b
+
+    [[ "$result" == "a" ]]
+}
+
+unittest::case::only-slashes() {
+    local result
+
+    path::dirname result //
+
+    [[ "$result" == "/" ]]
+}
+
+unittest::case::double-slash-at-root() {
+    local result
+
+    path::dirname result //dir
+
+    [[ "$result" == "/" ]]
+}
+
+unittest::case::empty() {
+    local result
+
+    path::dirname result ""
+
+    [[ "$result" == "." ]]
+}
+
+unittest::case::spaces-and-globs() {
+    local result
+
+    path::dirname result "a b/*/c d"
+
+    [[ "$result" == "a b/*" ]]
+}
+
+unittest::case::leading-dash() {
+    local result
+
+    path::dirname result -a/-b
+
+    [[ "$result" == "-a" ]]
+}
+
+unittest::case::invalid-variable-name() {
+    # The single quotes are on purpose: the code must not run.
+    # shellcheck disable=SC2016
+    if path::dirname 'z[$(touch "$tempDir/ran")]' a/b; then
+        return 1
+    fi
+
+    [[ ! -e "$tempDir/ran" ]]
 }
