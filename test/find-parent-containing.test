@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
+
+# bpm and the library are sourced from paths ShellCheck can not follow.
+# shellcheck disable=SC1091
 . bpm
 bpm::include unittest
 unittest::run
 
 unittest::setup() {
     . ../libpath
+
+    # A temporary folder for the tests. Symbolic links are resolved because
+    # the folder may be in one, such as /tmp on macOS.
+    tempDir=$(mktemp -d "${TMPDIR:-/tmp}/path-test.XXXXXX") || return 1
+    tempDir=$(cd "$tempDir" && pwd -P)
+}
+
+unittest::teardown() {
+    rm -rf "$tempDir"
 }
 
 unittest::case::finds-bpm.ini() {
@@ -37,4 +49,95 @@ unittest::case::find-in-root() {
     path::findParentContaining result -d "${PWD:1}"
 
     [[ "$result" = "$PWD" ]]
+}
+
+unittest::case::spaces-in-path() {
+    local result
+
+    mkdir -p "$tempDir/a b/c d"
+    touch "$tempDir/a b/marker"
+    cd "$tempDir/a b/c d" || return 1
+    path::findParentContaining result -f marker
+
+    [[ "$result" == "$tempDir/a b/marker" ]]
+}
+
+unittest::case::target-is-not-run() {
+    local result
+
+    cd "$tempDir" || return 1
+
+    # The single quotes are on purpose: the code must not run.
+    # shellcheck disable=SC2016
+    if path::findParentContaining result -f '$(touch "$tempDir/ran")'; then
+        return 1
+    fi
+
+    [[ ! -e "$tempDir/ran" ]]
+}
+
+unittest::case::glob-target-is-literal() {
+    local result
+
+    touch "$tempDir/abc"
+    cd "$tempDir" || return 1
+
+    if path::findParentContaining result -f "a*"; then
+        return 1
+    fi
+
+    touch "$tempDir/a*"
+    path::findParentContaining result -f "a*"
+
+    [[ "$result" == "$tempDir/a*" ]]
+}
+
+unittest::case::leading-dash-target() {
+    local result
+
+    touch "$tempDir/-x"
+    cd "$tempDir" || return 1
+    path::findParentContaining result -f -x
+
+    [[ "$result" == "$tempDir/-x" ]]
+}
+
+unittest::case::not-found() {
+    local result
+
+    cd "$tempDir" || return 1
+
+    ! path::findParentContaining result -f path-test-missing.file
+}
+
+unittest::case::search-from-root() {
+    local result
+
+    cd / || return 1
+    path::findParentContaining result -d "${tempDir:1}"
+
+    [[ "$result" == "$tempDir" ]]
+}
+
+unittest::case::debug-goes-to-stderr() {
+    local result
+
+    export DEBUG=true
+    path::findParentContaining result -f bpm.ini > "$tempDir/stdout" 2> "$tempDir/stderr"
+    [[ ! -s "$tempDir/stdout" ]] || return 1
+    [[ -s "$tempDir/stderr" ]] || return 1
+
+    [[ "$result" == "${PWD%test}bpm.ini" ]]
+}
+
+unittest::case::invalid-variable-name() {
+    cd "$tempDir" || return 1
+
+    # The single quotes are on purpose: the code must not run.
+    # shellcheck disable=SC2016
+    if path::findParentContaining 'z[$(touch "$tempDir/ran")]' -d .; then
+        return 1
+    fi
+
+    [[ ! -e "$tempDir/ran" ]]
 }

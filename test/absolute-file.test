@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
+
+# bpm and the library are sourced from paths ShellCheck can not follow.
+# shellcheck disable=SC1091
 . bpm
 bpm::include unittest
 unittest::run
 
 unittest::setup() {
     . ../libpath
+
+    # A temporary folder for the tests. Symbolic links are resolved because
+    # the folder may be in one, such as /tmp on macOS.
+    tempDir=$(mktemp -d "${TMPDIR:-/tmp}/path-test.XXXXXX") || return 1
+    tempDir=$(cd "$tempDir" && pwd -P)
+}
+
+unittest::teardown() {
+    rm -rf "$tempDir"
 }
 
 unittest::case::subdir-cwd() {
@@ -59,4 +71,70 @@ unittest::case::source-does-not-exist() {
     local result
 
     ! path::absoluteFile result . /does/not/exist
+}
+
+unittest::case::trailing-slash() {
+    local result
+
+    mkdir "$tempDir/dir"
+    path::absoluteFile result dir/ "$tempDir"
+
+    [[ "$result" == "$tempDir/dir" ]]
+}
+
+unittest::case::root() {
+    local result
+
+    path::absoluteFile result /
+
+    [[ "$result" == "/" ]]
+}
+
+unittest::case::spaces() {
+    local result
+
+    mkdir "$tempDir/a b"
+    cd "$tempDir" || return 1
+    path::absoluteFile result "a b/c d"
+
+    [[ "$result" == "$tempDir/a b/c d" ]]
+}
+
+unittest::case::glob-characters() {
+    local result
+
+    mkdir "$tempDir/a" "$tempDir/[a]*"
+    cd "$tempDir" || return 1
+    path::absoluteFile result "[a]*/?"
+
+    [[ "$result" == "$tempDir/[a]*/?" ]]
+}
+
+unittest::case::leading-dash() {
+    local result
+
+    mkdir "$tempDir/-L"
+    cd "$tempDir" || return 1
+    path::absoluteFile result -L/-x
+
+    [[ "$result" == "$tempDir/-L/-x" ]]
+}
+
+unittest::case::dot-dot() {
+    local result
+
+    mkdir -p "$tempDir/a/b"
+    path::absoluteFile result "a/b/../file" "$tempDir"
+
+    [[ "$result" == "$tempDir/a/file" ]]
+}
+
+unittest::case::invalid-variable-name() {
+    # The single quotes are on purpose: the code must not run.
+    # shellcheck disable=SC2016
+    if path::absoluteFile 'z[$(touch "$tempDir/ran")]' file; then
+        return 1
+    fi
+
+    [[ ! -e "$tempDir/ran" ]]
 }

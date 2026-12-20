@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
+
+# bpm and the library are sourced from paths ShellCheck can not follow.
+# shellcheck disable=SC1091
 . bpm
 bpm::include unittest
 unittest::run
 
 unittest::setup() {
     . ../libpath
+
+    # A temporary folder for the tests. Symbolic links are resolved because
+    # the folder may be in one, such as /tmp on macOS.
+    tempDir=$(mktemp -d "${TMPDIR:-/tmp}/path-test.XXXXXX") || return 1
+    tempDir=$(cd "$tempDir" && pwd -P)
+}
+
+unittest::teardown() {
+    rm -rf "$tempDir"
 }
 
 unittest::case::subdir-cwd() {
@@ -59,4 +71,130 @@ unittest::case::source-does-not-exist() {
     local result
 
     ! path::absoluteDir result . /does/not/exist
+}
+
+unittest::case::spaces() {
+    local result
+
+    mkdir "$tempDir/a b"
+    cd "$tempDir" || return 1
+    path::absoluteDir result "a b"
+
+    [[ "$result" == "$tempDir/a b" ]]
+}
+
+unittest::case::glob-characters() {
+    local result
+
+    mkdir "$tempDir/a" "$tempDir/[a]*?"
+    cd "$tempDir" || return 1
+    path::absoluteDir result "[a]*?"
+
+    [[ "$result" == "$tempDir/[a]*?" ]]
+}
+
+unittest::case::leading-dash() {
+    local result
+
+    mkdir "$tempDir/-L"
+    cd "$tempDir" || return 1
+    path::absoluteDir result -L
+
+    [[ "$result" == "$tempDir/-L" ]]
+}
+
+unittest::case::only-dash() {
+    local result
+
+    mkdir "$tempDir/-" "$tempDir/other"
+    cd "$tempDir/other" || return 1
+    cd "$tempDir" || return 1
+    path::absoluteDir result -
+
+    [[ "$result" == "$tempDir/-" ]]
+}
+
+unittest::case::leading-dash-in-base() {
+    local result
+
+    mkdir "$tempDir/-P"
+    cd "$tempDir" || return 1
+    path::absoluteDir result . -P
+
+    [[ "$result" == "$tempDir/-P" ]]
+}
+
+unittest::case::dot-dot() {
+    local result
+
+    mkdir -p "$tempDir/a/b"
+    path::absoluteDir result "a/b/../.." "$tempDir"
+
+    [[ "$result" == "$tempDir" ]]
+}
+
+unittest::case::symlink-is-kept() {
+    local result
+
+    mkdir "$tempDir/real"
+    ln -s real "$tempDir/link"
+    path::absoluteDir result link "$tempDir"
+
+    [[ "$result" == "$tempDir/link" ]]
+}
+
+unittest::case::cdpath-is-ignored() {
+    local result
+
+    mkdir -p "$tempDir/sub" "$tempDir/elsewhere/sub"
+    cd "$tempDir" || return 1
+    CDPATH=$tempDir/elsewhere
+    path::absoluteDir result sub > "$tempDir/stdout"
+    [[ ! -s "$tempDir/stdout" ]] || return 1
+
+    [[ "$result" == "$tempDir/sub" ]]
+}
+
+unittest::case::failure-keeps-directory() {
+    local result
+
+    mkdir "$tempDir/base"
+    cd "$tempDir" || return 1
+
+    if path::absoluteDir result missing "$tempDir/base"; then
+        return 1
+    fi
+
+    [[ "$PWD" == "$tempDir" ]]
+}
+
+unittest::case::oldpwd-is-unchanged() {
+    local result
+
+    mkdir "$tempDir/sub"
+    cd "$tempDir" || return 1
+    OLDPWD=/somewhere
+    path::absoluteDir result sub "$tempDir"
+
+    [[ "$OLDPWD" == /somewhere ]]
+}
+
+unittest::case::directory-can-not-be-restored() {
+    local result
+
+    mkdir "$tempDir/gone"
+    cd "$tempDir/gone" || return 1
+    rmdir "$tempDir/gone"
+
+    ! path::absoluteDir result "$tempDir"
+}
+
+unittest::case::invalid-variable-name() {
+    # The single quotes are on purpose: the code must not run.
+    # shellcheck disable=SC2016
+    if path::absoluteDir 'z[$(touch "$tempDir/ran")]' .; then
+        return 1
+    fi
+
+    [[ ! -e "$tempDir/ran" ]]
 }
