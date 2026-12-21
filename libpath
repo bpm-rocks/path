@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-
-# bpm is found on PATH at runtime, so ShellCheck can not follow it.
-# shellcheck disable=SC1091
-. bpm
-bpm::include assign
-bpm::include log
+# Path functions. This file only defines functions; it needs the assign and
+# log libraries, which are listed in bpm.ini. `bpm::include path` and
+# `bpm bundle` load them (and their dependencies) first.
 
 
 # Resolves a directory. If you are given a relative path, this turns it into

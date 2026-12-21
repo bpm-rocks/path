@@ -7,6 +7,8 @@ bpm::include unittest
 unittest::run
 
 unittest::setup() {
+    bpm::include assign || return 1
+    bpm::include log || return 1
     . ../libpath
 
     # A temporary folder for the tests. Symbolic links are resolved because
